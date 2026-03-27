@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Docling OCR</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f0f0f;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      font-weight: 600;
+      margin-bottom: 0.3rem;
+      color: #fff;
+    }
+
+    .subtitle {
+      color: #888;
+      font-size: 0.9rem;
+      margin-bottom: 2rem;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 800px;
+    }
+
+    /* Drop zone */
+    .dropzone {
+      border: 2px dashed #333;
+      border-radius: 12px;
+      padding: 3rem 2rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: #161616;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: #4f8cff;
+      background: #1a1f2e;
+    }
+
+    .dropzone-icon {
+      font-size: 2.5rem;
+      margin-bottom: 0.8rem;
+      opacity: 0.6;
+    }
+
+    .dropzone p {
+      color: #999;
+      font-size: 0.95rem;
+    }
+
+    .dropzone .browse {
+      color: #4f8cff;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .formats {
+      margin-top: 0.8rem;
+      font-size: 0.75rem;
+      color: #555;
+    }
+
+    #fileInput { display: none; }
+
+    /* Progress */
+    .progress-bar {
+      display: none;
+      margin-top: 1.5rem;
+      background: #1a1a1a;
+      border-radius: 8px;
+      overflow: hidden;
+      height: 6px;
+    }
+
+    .progress-bar .fill {
+      height: 100%;
+      background: #4f8cff;
+      width: 0%;
+      transition: width 0.3s;
+      border-radius: 8px;
+    }
+
+    .status {
+      display: none;
+      margin-top: 0.8rem;
+      font-size: 0.85rem;
+      color: #888;
+    }
+
+    /* Result */
+    .result {
+      display: none;
+      margin-top: 2rem;
+    }
+
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.8rem;
+    }
+
+    .result-header h2 {
+      font-size: 1.1rem;
+      font-weight: 500;
+      color: #fff;
+    }
+
+    .result-header .filename {
+      font-size: 0.8rem;
+      color: #666;
+    }
+
+    .btn {
+      padding: 0.45rem 1rem;
+      border: 1px solid #333;
+      background: #1a1a1a;
+      color: #ccc;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      transition: all 0.15s;
+    }
+
+    .btn:hover { background: #252525; color: #fff; }
+
+    .btn-row { display: flex; gap: 0.5rem; }
+
+    .output {
+      background: #161616;
+      border: 1px solid #222;
+      border-radius: 10px;
+      padding: 1.5rem;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      font-family: "SF Mono", "Fira Code", "Cascadia Code", monospace;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      max-height: 60vh;
+      overflow-y: auto;
+      color: #d0d0d0;
+    }
+
+    .warning {
+      margin-top: 0.5rem;
+      padding: 0.6rem 1rem;
+      background: #2a2000;
+      border: 1px solid #554400;
+      border-radius: 8px;
+      color: #ffcc00;
+      font-size: 0.8rem;
+    }
+
+    .error {
+      margin-top: 1.5rem;
+      padding: 0.8rem 1rem;
+      background: #2a0000;
+      border: 1px solid #550000;
+      border-radius: 8px;
+      color: #ff4444;
+      font-size: 0.85rem;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <h1>Docling OCR</h1>
+  <p class="subtitle">Upload a document to extract text</p>
+
+  <div class="container">
+    <div class="dropzone" id="dropzone">
+      <div class="dropzone-icon">&#128196;</div>
+      <p>Drag & drop your file here or <span class="browse">browse</span></p>
+      <p class="formats">PDF, PNG, JPG, TIFF, DOCX, PPTX, XLSX, HTML, MD, TXT</p>
+    </div>
+    <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.docx,.pptx,.xlsx,.html,.htm,.md,.txt">
+
+    <div class="progress-bar" id="progressBar">
+      <div class="fill" id="progressFill"></div>
+    </div>
+    <div class="status" id="status">Processing...</div>
+
+    <div class="error" id="error"></div>
+
+    <div class="result" id="result">
+      <div class="result-header">
+        <div>
+          <h2>Extracted Text</h2>
+          <span class="filename" id="resultFilename"></span>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="copyBtn">Copy</button>
+          <button class="btn" id="downloadBtn">Download .md</button>
+          <button class="btn" id="resetBtn">New file</button>
+        </div>
+      </div>
+      <div class="warning" id="warning" style="display:none"></div>
+      <pre class="output" id="output"></pre>
+    </div>
+  </div>
+
+  <script>
+    const dropzone  = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const progressBar  = document.getElementById("progressBar");
+    const progressFill = document.getElementById("progressFill");
+    const statusEl  = document.getElementById("status");
+    const errorEl   = document.getElementById("error");
+    const resultEl  = document.getElementById("result");
+    const outputEl  = document.getElementById("output");
+    const warningEl = document.getElementById("warning");
+    const resultFilename = document.getElementById("resultFilename");
+
+    // Drag & drop
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length) handleFile(fileInput.files[0]);
+    });
+
+    function handleFile(file) {
+      // Reset UI
+      errorEl.style.display = "none";
+      resultEl.style.display = "none";
+      warningEl.style.display = "none";
+      progressBar.style.display = "block";
+      statusEl.style.display = "block";
+      progressFill.style.width = "0%";
+      statusEl.textContent = `Uploading ${file.name}...`;
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const xhr = new XMLHttpRequest();
+
+      xhr.upload.addEventListener("progress", e => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 40);
+          progressFill.style.width = pct + "%";
+        }
+      });
+
+      xhr.upload.addEventListener("load", () => {
+        progressFill.style.width = "40%";
+        statusEl.textContent = "Running OCR — this may take a moment...";
+        // Simulate slow progress while server works
+        let pct = 40;
+        const iv = setInterval(() => {
+          if (pct < 90) { pct += 2; progressFill.style.width = pct + "%"; }
+          else clearInterval(iv);
+        }, 500);
+        xhr._interval = iv;
+      });
+
+      xhr.addEventListener("load", () => {
+        clearInterval(xhr._interval);
+        progressFill.style.width = "100%";
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const data = JSON.parse(xhr.responseText);
+          resultFilename.textContent = data.filename;
+          outputEl.textContent = data.markdown;
+          if (data.warning) {
+            warningEl.textContent = data.warning;
+            warningEl.style.display = "block";
+          }
+          resultEl.style.display = "block";
+        } else {
+          const data = JSON.parse(xhr.responseText);
+          errorEl.textContent = data.error || "Something went wrong.";
+          errorEl.style.display = "block";
+        }
+
+        setTimeout(() => {
+          progressBar.style.display = "none";
+          statusEl.style.display = "none";
+        }, 400);
+      });
+
+      xhr.addEventListener("error", () => {
+        clearInterval(xhr._interval);
+        progressBar.style.display = "none";
+        statusEl.style.display = "none";
+        errorEl.textContent = "Network error — is the server running?";
+        errorEl.style.display = "block";
+      });
+
+      xhr.open("POST", "/upload");
+      xhr.send(formData);
+    }
+
+    // Copy
+    document.getElementById("copyBtn").addEventListener("click", () => {
+      navigator.clipboard.writeText(outputEl.textContent).then(() => {
+        const btn = document.getElementById("copyBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => btn.textContent = "Copy", 1500);
+      });
+    });
+
+    // Download
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      const blob = new Blob([outputEl.textContent], { type: "text/markdown" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = (resultFilename.textContent || "output") + ".md";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // Reset
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      resultEl.style.display = "none";
+      errorEl.style.display = "none";
+      warningEl.style.display = "none";
+      fileInput.value = "";
+    });
+  </script>
+</body>
+</html>
