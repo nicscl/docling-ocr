@@ -1,11 +1,16 @@
 import os
+import threading
 import uuid
 from pathlib import Path
 
 from flask import Flask, render_template, request, jsonify
+from docling.backend.docling_parse_v4_backend import DoclingParseV4DocumentBackend
+from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+from docling.datamodel.base_models import ConversionStatus, InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions, VlmPipelineOptions
+from docling.datamodel import vlm_model_specs
 from docling.document_converter import DocumentConverter, PdfFormatOption
-from docling.datamodel.pipeline_options import PdfPipelineOptions
-from docling.datamodel.base_models import InputFormat, ConversionStatus
+from docling.pipeline.vlm_pipeline import VlmPipeline
 
 app = Flask(__name__)
 app.config["UPLOAD_FOLDER"] = Path(__file__).parent / "uploads"
@@ -16,16 +21,53 @@ ALLOWED_EXTENSIONS = {
     "docx", "pptx", "xlsx", "html", "htm", "md", "txt",
 }
 
-# Initialize converter once (models load on first use)
-pdf_options = PdfPipelineOptions(
-    do_ocr=True,
-    force_full_page_ocr=True,
+ACCELERATOR = AcceleratorOptions(
+    num_threads=8,
+    device=AcceleratorDevice.MPS,
 )
-converter = DocumentConverter(
-    format_options={
-        InputFormat.PDF: PdfFormatOption(pipeline_options=pdf_options),
-    }
-)
+
+_converters = {}
+_converters_lock = threading.Lock()
+
+
+def get_converter(mode: str) -> DocumentConverter:
+    """Lazily build one converter per mode (VLM downloads its model on first use)."""
+    with _converters_lock:
+        if mode in _converters:
+            return _converters[mode]
+
+        if mode == "vlm":
+            # SmolDocling via MLX: best quality on scanned/complex docs,
+            # hardware-accelerated on Apple Silicon.
+            vlm_options = VlmPipelineOptions(
+                vlm_options=vlm_model_specs.SMOLDOCLING_MLX,
+            )
+            converter = DocumentConverter(
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(
+                        pipeline_cls=VlmPipeline,
+                        pipeline_options=vlm_options,
+                    ),
+                }
+            )
+        else:
+            # docling-parse v4 + MPS threads: fastest high-quality path for
+            # digital PDFs. OCR auto-triggers only on bitmap areas.
+            pdf_options = PdfPipelineOptions(
+                do_ocr=True,
+                accelerator_options=ACCELERATOR,
+            )
+            converter = DocumentConverter(
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(
+                        backend=DoclingParseV4DocumentBackend,
+                        pipeline_options=pdf_options,
+                    ),
+                }
+            )
+
+        _converters[mode] = converter
+        return converter
 
 
 def allowed_file(filename: str) -> bool:
@@ -49,6 +91,10 @@ def upload():
     if not allowed_file(file.filename):
         return jsonify({"error": f"Unsupported file type. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"}), 400
 
+    mode = request.form.get("mode", "standard")
+    if mode not in ("standard", "vlm"):
+        return jsonify({"error": f"Unknown mode: {mode}"}), 400
+
     # Save with unique name to avoid collisions
     ext = file.filename.rsplit(".", 1)[1].lower()
     safe_name = f"{uuid.uuid4().hex}.{ext}"
@@ -56,6 +102,7 @@ def upload():
     file.save(filepath)
 
     try:
+        converter = get_converter(mode)
         result = converter.convert(str(filepath))
 
         if result.status == ConversionStatus.SUCCESS:
@@ -63,6 +110,7 @@ def upload():
             return jsonify({
                 "status": "success",
                 "filename": file.filename,
+                "mode": mode,
                 "markdown": markdown,
             })
         elif result.status == ConversionStatus.PARTIAL_SUCCESS:
@@ -70,6 +118,7 @@ def upload():
             return jsonify({
                 "status": "partial",
                 "filename": file.filename,
+                "mode": mode,
                 "markdown": markdown,
                 "warning": "Some parts of the document could not be fully converted.",
             })

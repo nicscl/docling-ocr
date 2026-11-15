@@ -77,6 +77,38 @@
 
     #fileInput { display: none; }
 
+    /* Mode selector */
+    .mode-row {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+      justify-content: center;
+    }
+
+    .mode-btn {
+      padding: 0.5rem 1.1rem;
+      border: 1px solid #333;
+      background: #161616;
+      color: #999;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: all 0.15s;
+    }
+
+    .mode-btn.active {
+      border-color: #4f8cff;
+      background: #1a1f2e;
+      color: #fff;
+    }
+
+    .mode-hint {
+      text-align: center;
+      font-size: 0.75rem;
+      color: #555;
+      margin-bottom: 1rem;
+    }
+
     /* Progress */
     .progress-bar {
       display: none;
@@ -183,6 +215,12 @@
   <p class="subtitle">Upload a document to extract text</p>
 
   <div class="container">
+    <div class="mode-row">
+      <button class="mode-btn active" data-mode="standard">Standard (fast)</button>
+      <button class="mode-btn" data-mode="vlm">VLM &mdash; SmolDocling MLX</button>
+    </div>
+    <p class="mode-hint" id="modeHint">docling-parse v4 + MPS &middot; best for digital PDFs, OCR auto-detects scanned areas</p>
+
     <div class="dropzone" id="dropzone">
       <div class="dropzone-icon">&#128196;</div>
       <p>Drag & drop your file here or <span class="browse">browse</span></p>
@@ -226,6 +264,21 @@
     const warningEl = document.getElementById("warning");
     const resultFilename = document.getElementById("resultFilename");
 
+    // Mode selector
+    let currentMode = "standard";
+    const modeHints = {
+      standard: "docling-parse v4 + MPS · best for digital PDFs, OCR auto-detects scanned areas",
+      vlm: "SmolDocling 256M via MLX · best for scanned docs and complex tables · first run downloads the model",
+    };
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentMode = btn.dataset.mode;
+        document.getElementById("modeHint").textContent = modeHints[currentMode];
+      });
+    });
+
     // Drag & drop
     dropzone.addEventListener("click", () => fileInput.click());
     dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("dragover"); });
@@ -251,6 +304,7 @@
 
       const formData = new FormData();
       formData.append("file", file);
+      formData.append("mode", currentMode);
 
       const xhr = new XMLHttpRequest();
 
